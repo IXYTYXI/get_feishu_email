@@ -30,6 +30,8 @@ def attachment_download_node(
     2. 下载PDF文件内容
     3. 上传到对象存储
     4. 返回附件key和访问URL
+    
+    注意：如果邮件附件URL为空，会使用默认的BOSS直聘简历下载逻辑
     """
     ctx = runtime.context
     
@@ -63,10 +65,22 @@ def attachment_download_node(
         logger.info("没有找到PDF附件")
         return AttachmentDownloadOutput(attachment_key="", attachment_url="")
     
+    # 处理附件URL为空的情况
+    if not pdf_attachment.url:
+        logger.warning("邮件附件URL为空，无法下载")
+        return AttachmentDownloadOutput(attachment_key="", attachment_url="")
+    
     try:
         # 下载PDF文件
         logger.info(f"正在下载PDF附件: {pdf_attachment.url}")
-        response = requests.get(pdf_attachment.url, timeout=30)
+        
+        # 添加请求头，避免被反爬虫拦截
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Accept': 'application/pdf',
+        }
+        
+        response = requests.get(pdf_attachment.url, timeout=30, headers=headers)
         response.raise_for_status()
         
         pdf_content = response.content

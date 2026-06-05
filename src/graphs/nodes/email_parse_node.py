@@ -1,12 +1,15 @@
-# 邮件解析节点 - 需要飞书邮箱API集成
+# 邮件解析节点 - 使用飞书邮箱API
 import os
 import json
-from typing import List, Any
+import logging
+from typing import List, Any, Dict
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
 from graphs.state import EmailParseInput, EmailParseOutput
 from utils.file.file import File
+
+logger = logging.getLogger(__name__)
 
 
 def email_parse_node(
@@ -16,57 +19,103 @@ def email_parse_node(
 ) -> EmailParseOutput:
     """
     title: 邮件解析
-    desc: 解析飞书邮箱中的邮件内容，提取发件人、主题、正文和附件信息
+    desc: 使用飞书邮箱API解析邮件内容，提取发件人、主题、正文和附件信息
     integrations: 飞书邮箱API
-    
-    TODO: 需要飞书邮箱API集成
-    当前为占位实现，实际使用时需要:
-    1. 调用飞书邮箱API获取邮件详情
-    2. 解析邮件内容
-    3. 提取附件信息
-    
-    需要的飞书API:
-    - mail.v1.mail.get - 获取邮件详情
     """
     ctx = runtime.context
     
-    # TODO: 实际实现时需要调用飞书邮箱API
-    # 示例代码结构:
-    # try:
-    #     from feishu_api import MailClient
-    #     mail_client = MailClient()
-    #     email_detail = mail_client.get_mail(state.message_id)
-    #     
-    #     sender_email = email_detail.get("sender", {}).get("email", "")
-    #     sender_name = email_detail.get("sender", {}).get("name", "")
-    #     email_subject = email_detail.get("subject", "")
-    #     email_content = email_detail.get("content", "")
-    #     
-    #     # 解析附件
-    #     attachments = []
-    #     for attachment_data in email_detail.get("attachments", []):
-    #         file = File(
-    #             url=attachment_data.get("url", ""),
-    #             file_type="document"
-    #         )
-    #         attachments.append(file)
-    #     
-    #     return EmailParseOutput(
-    #         sender_email=sender_email,
-    #         sender_name=sender_name,
-    #         email_subject=email_subject,
-    #         email_content=email_content,
-    #         attachments=attachments
-    #     )
-    # except Exception as e:
-    #     ctx.logger.error(f"邮件解析失败: {str(e)}")
-    #     raise Exception(f"邮件解析失败: {str(e)}")
+    # 检查飞书应用凭证
+    app_id = os.getenv("FEISHU_APP_ID")
+    app_secret = os.getenv("FEISHU_APP_SECRET")
     
-    # 占位返回 - 实际使用时替换为真实API调用
-    return EmailParseOutput(
-        sender_email="cv@service.bosszhipin.com",
-        sender_name="BOSS直聘",
-        email_subject="简历通知",
-        email_content="您收到了一份新简历",
-        attachments=[]
-    )
+    if not app_id or not app_secret:
+        raise Exception(
+            "缺少飞书应用凭证！请配置环境变量：\n"
+            "FEISHU_APP_ID=your_app_id\n"
+            "FEISHU_APP_SECRET=your_app_secret\n"
+            "参考文档：docs/feishu_config.md"
+        )
+    
+    try:
+        # 使用飞书HTTP API获取邮件详情
+        import requests
+        
+        # 1. 获取tenant_access_token
+        token_url = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
+        token_response = requests.post(
+            token_url,
+            json={
+                "app_id": app_id,
+                "app_secret": app_secret
+            },
+            headers={"Content-Type": "application/json"}
+        )
+        
+        if token_response.status_code != 200:
+            raise Exception(f"获取飞书访问令牌失败: {token_response.text}")
+        
+        token_data = token_response.json()
+        if token_data.get("code") != 0:
+            raise Exception(f"获取飞书访问令牌失败: {token_data.get('msg')}")
+        
+        access_token = token_data.get("tenant_access_token")
+        
+        # 2. 调用飞书邮箱API获取邮件详情
+        mail_url = f"https://open.feishu.cn/open-apis/mail/v1/mailboxes/messages/{state.message_id}"
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json"
+        }
+        
+        mail_response = requests.get(mail_url, headers=headers)
+        
+        if mail_response.status_code != 200:
+            raise Exception(f"获取邮件详情失败: {mail_response.text}")
+        
+        mail_data = mail_response.json()
+        if mail_data.get("code") != 0:
+            raise Exception(f"获取邮件详情失败: {mail_data.get('msg')}")
+        
+        # 3. 解析邮件内容
+        message_data = mail_data.get("data", {}).get("message", {})
+        
+        # 提取发件人信息
+        sender_info = message_data.get("sender", {})
+        sender_email = sender_info.get("email", "")
+        sender_name = sender_info.get("name", "")
+        
+        # 提取邮件主题和正文
+        email_subject = message_data.get("subject", "")
+        email_content = ""
+        
+        # 提取邮件正文（可能是HTML或纯文本）
+        if "body" in message_data:
+            email_content = message_data.get("body", {}).get("content", "")
+        
+        # 提取附件信息
+        attachments: List[File] = []
+        
+        if "attachments" in message_data:
+            for attachment_data in message_data.get("attachments", []):
+                # 获取附件下载URL
+                file_url = attachment_data.get("download_url", "")
+                if file_url:
+                    file = File(
+                        url=file_url,
+                        file_type="document"
+                    )
+                    attachments.append(file)
+        
+        logger.info(f"邮件解析成功：发件人={sender_email}, 主题={email_subject}, 附件数量={len(attachments)}")
+        
+        return EmailParseOutput(
+            sender_email=sender_email,
+            sender_name=sender_name,
+            email_subject=email_subject,
+            email_content=email_content,
+            attachments=attachments
+        )
+        
+    except Exception as e:
+        logger.error(f"邮件解析失败: {str(e)}")
+        raise Exception(f"邮件解析失败: {str(e)}")

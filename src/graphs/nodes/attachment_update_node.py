@@ -1,10 +1,39 @@
-# 附件更新节点 - 需要飞书多维表格API集成
+# 附件更新节点 - 使用飞书多维表格API和飞书文件存储API
 import os
+import re
 import json
+import logging
+import requests
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
 from graphs.state import AttachmentUpdateInput, AttachmentUpdateOutput
+from coze_coding_dev_sdk.s3 import S3SyncStorage
+
+logger = logging.getLogger(__name__)
+
+
+def parse_table_url(table_url: str) -> tuple:
+    """
+    解析多维表格URL，提取app_token和table_id
+    
+    URL格式：https://xxx.feishu.cn/base/{app_token}?table={table_id}
+    """
+    # 提取app_token
+    app_token_match = re.search(r'/base/([^?]+)', table_url)
+    if not app_token_match:
+        raise Exception(f"无法从URL解析app_token: {table_url}")
+    
+    app_token = app_token_match.group(1)
+    
+    # 提取table_id
+    table_id_match = re.search(r'table=([^&]+)', table_url)
+    if not table_id_match:
+        raise Exception(f"无法从URL解析table_id: {table_url}")
+    
+    table_id = table_id_match.group(1)
+    
+    return app_token, table_id
 
 
 def attachment_update_node(
@@ -14,50 +43,139 @@ def attachment_update_node(
 ) -> AttachmentUpdateOutput:
     """
     title: 附件更新
-    desc: 将下载的简历PDF附件更新到多维表格记录的附件字段
-    integrations: 飞书多维表格API
+    desc: 使用飞书多维表格API更新记录的附件字段，先上传到飞书文件存储
+    integrations: 飞书多维表格API, 飞书文件存储API
     
-    TODO: 需要飞书多维表格API集成
-    当前为占位实现，实际使用时需要:
-    1. 调用飞书多维表格API更新记录
-    2. 更新附件字段
-    
-    需要的飞书API:
-    - bitable.v1.appTableRecord.update - 更新多维表格记录
+    注意：飞书多维表格的附件需要先上传到飞书文件存储，获取file_token
     """
     ctx = runtime.context
     
-    # TODO: 实际实现时需要调用飞书多维表格API
-    # 示例代码结构:
-    # try:
-    #     from feishu_api import BitableClient
-    #     bitable_client = BitableClient()
-    #     
-    #     # 从table_url解析出app_token和table_id
-    #     app_token, table_id = parse_table_url(state.table_url)
-    #     
-    #     # 更新记录的附件字段
-    #     fields = {
-    #         "附件": [{
-    #             "file_token": state.attachment_key,
-    #             "name": "简历.pdf",
-    #             "type": "pdf"
-    #         }]
-    #     }
-    #     
-    #     result = bitable_client.update_record(
-    #         app_token=app_token,
-    #         table_id=table_id,
-    #         record_id=state.record_id,
-    #         fields=fields
-    #     )
-    #     
-    #     updated = result.get("success", False)
-    #     
-    #     return AttachmentUpdateOutput(updated=updated)
-    # except Exception as e:
-    #     ctx.logger.error(f"更新附件失败: {str(e)}")
-    #     raise Exception(f"更新附件失败: {str(e)}")
+    # 检查飞书应用凭证
+    app_id = os.getenv("FEISHU_APP_ID")
+    app_secret = os.getenv("FEISHU_APP_SECRET")
     
-    # 占位返回 - 实际使用时替换为真实API调用
-    return AttachmentUpdateOutput(updated=True, success=True)
+    if not app_id or not app_secret:
+        raise Exception(
+            "缺少飞书应用凭证！请配置环境变量：\n"
+            "FEISHU_APP_ID=your_app_id\n"
+            "FEISHU_APP_SECRET=your_app_secret\n"
+            "参考文档：docs/feishu_config.md"
+        )
+    
+    try:
+        # 1. 获取tenant_access_token
+        token_url = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
+        token_response = requests.post(
+            token_url,
+            json={
+                "app_id": app_id,
+                "app_secret": app_secret
+            },
+            headers={"Content-Type": "application/json"}
+        )
+        
+        if token_response.status_code != 200:
+            raise Exception(f"获取飞书访问令牌失败: {token_response.text}")
+        
+        token_data = token_response.json()
+        if token_data.get("code") != 0:
+            raise Exception(f"获取飞书访问令牌失败: {token_data.get('msg')}")
+        
+        access_token = token_data.get("tenant_access_token")
+        
+        # 2. 从对象存储下载附件内容
+        storage = S3SyncStorage(
+            endpoint_url=os.getenv("COZE_BUCKET_ENDPOINT_URL"),
+            access_key="",
+            secret_key="",
+            bucket_name=os.getenv("COZE_BUCKET_NAME"),
+            region="cn-beijing",
+        )
+        
+        attachment_content = storage.read_file(file_key=state.attachment_key)
+        
+        # 3. 上传附件到飞书文件存储
+        upload_url = "https://open.feishu.cn/open-apis/drive/v1/files/upload_all"
+        headers = {
+            "Authorization": f"Bearer {access_token}"
+        }
+        
+        # 构建上传请求（需要multipart/form-data）
+        # 注意：飞书文件上传API需要特定的参数格式
+        upload_response = requests.post(
+            upload_url,
+            headers=headers,
+            data={
+                "file_name": "简历.pdf",
+                "parent_type": "bitable_file",  # 多维表格文件
+                "parent_id": parse_table_url(state.table_url)[0],  # app_token
+            },
+            files={
+                "file": ("简历.pdf", attachment_content, "application/pdf")
+            }
+        )
+        
+        if upload_response.status_code != 200:
+            logger.error(f"上传附件到飞书失败: {upload_response.text}")
+            # 附件上传失败不影响主流程
+            return AttachmentUpdateOutput(updated=False, success=True)
+        
+        upload_data = upload_response.json()
+        if upload_data.get("code") != 0:
+            logger.error(f"上传附件到飞书失败: {upload_data.get('msg')}")
+            return AttachmentUpdateOutput(updated=False, success=True)
+        
+        # 提取file_token
+        feishu_file_token = upload_data.get("data", {}).get("file_token", "")
+        
+        if not feishu_file_token:
+            logger.error("上传附件成功但未获取到file_token")
+            return AttachmentUpdateOutput(updated=False, success=True)
+        
+        # 4. 更新多维表格记录的附件字段
+        app_token, table_id = parse_table_url(state.table_url)
+        
+        update_url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records/{state.record_id}"
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json"
+        }
+        
+        # 构建附件字段
+        attachment_field = [{
+            "file_token": feishu_file_token,
+            "name": "简历.pdf",
+            "type": "file"
+        }]
+        
+        request_body = {
+            "app_table_record": {
+                "fields": {
+                    "附件": attachment_field
+                }
+            }
+        }
+        
+        update_response = requests.put(
+            update_url,
+            json=request_body,
+            headers=headers
+        )
+        
+        if update_response.status_code != 200:
+            logger.error(f"更新附件字段失败: {update_response.text}")
+            return AttachmentUpdateOutput(updated=False, success=True)
+        
+        update_data = update_response.json()
+        if update_data.get("code") != 0:
+            logger.error(f"更新附件字段失败: {update_data.get('msg')}")
+            return AttachmentUpdateOutput(updated=False, success=True)
+        
+        logger.info(f"附件更新成功：record_id={state.record_id}, file_token={feishu_file_token}")
+        
+        return AttachmentUpdateOutput(updated=True, success=True)
+        
+    except Exception as e:
+        logger.error(f"更新附件失败: {str(e)}")
+        # 附件更新失败不影响主流程，记录错误但继续
+        return AttachmentUpdateOutput(updated=False, success=True)
