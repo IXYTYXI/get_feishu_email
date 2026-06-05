@@ -66,13 +66,22 @@ def email_parse_node(
         access_token = token_data.get("tenant_access_token")
         
         # 2. 调用飞书邮箱API获取邮件详情
-        mail_url = f"https://open.feishu.cn/open-apis/mail/v1/mailboxes/messages/{state.message_id}"
+        # 正确的API路径：user_mailboxes/{user_mailbox_id}/messages/{message_id}
+        # user_mailbox_id 可以使用 "me" 代表当前调用接口的用户
+        # format 参数：full（获取完整邮件信息，包括标签、文件夹、主题、收发件人、纯文本、HTML等）
+        mail_url = f"https://open.feishu.cn/open-apis/mail/v1/user_mailboxes/me/messages/{state.message_id}"
+        
+        # 添加查询参数 format=full 获取完整邮件信息
+        params = {
+            "format": "full"
+        }
+        
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json"
         }
         
-        mail_response = requests.get(mail_url, headers=headers)
+        mail_response = requests.get(mail_url, headers=headers, params=params)
         
         if mail_response.status_code != 200:
             raise Exception(f"获取邮件详情失败: {mail_response.text}")
