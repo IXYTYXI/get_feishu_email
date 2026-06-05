@@ -15,26 +15,16 @@ from coze_coding_dev_sdk.s3 import S3SyncStorage
 logger = logging.getLogger(__name__)
 
 
-def parse_table_url(table_url: str) -> tuple:
-    """
-    解析多维表格URL，提取app_token和table_id
-    
-    URL格式：https://xxx.feishu.cn/base/{app_token}?table={table_id}
-    """
-    # 提取app_token
+def _parse_table_url(table_url: str):
+    """解析多维表格URL，提取app_token和table_id"""
     app_token_match = re.search(r'/base/([^?]+)', table_url)
     if not app_token_match:
         raise Exception(f"无法从URL解析app_token: {table_url}")
-    
     app_token = app_token_match.group(1)
-    
-    # 提取table_id
     table_id_match = re.search(r'table=([^&]+)', table_url)
     if not table_id_match:
         raise Exception(f"无法从URL解析table_id: {table_url}")
-    
     table_id = table_id_match.group(1)
-    
     return app_token, table_id
 
 
@@ -51,6 +41,11 @@ def attachment_update_node(
     注意：飞书多维表格的附件需要先上传到飞书文件存储，获取file_token
     """
     ctx = runtime.context
+    
+    # 如果没有附件key，跳过更新
+    if not state.attachment_key:
+        logger.info("没有附件需要更新")
+        return AttachmentUpdateOutput(updated=False, success=True)
     
     # 从配置文件读取飞书凭证和表格URL
     app_id, app_secret = get_feishu_credentials()
@@ -81,11 +76,17 @@ def attachment_update_node(
         access_token: str = token_data.get("tenant_access_token", "")
         
         # 2. 从对象存储下载附件内容
+        endpoint_url = os.getenv("COZE_BUCKET_ENDPOINT_URL")
+        bucket_name = os.getenv("COZE_BUCKET_NAME")
+        
+        if not endpoint_url or not bucket_name:
+            raise Exception("对象存储配置缺失，请检查环境变量 COZE_BUCKET_ENDPOINT_URL 和 COZE_BUCKET_NAME")
+        
         storage = S3SyncStorage(
-            endpoint_url=os.getenv("COZE_BUCKET_ENDPOINT_URL"),
+            endpoint_url=endpoint_url,
             access_key="",
             secret_key="",
-            bucket_name=os.getenv("COZE_BUCKET_NAME"),
+            bucket_name=bucket_name,
             region="cn-beijing",
         )
         
@@ -97,7 +98,7 @@ def attachment_update_node(
             "Authorization": f"Bearer {access_token}"
         }
         
-        app_token = parse_table_url(table_url)[0]
+        app_token, table_id = _parse_table_url(table_url)
         
         # 构建上传请求（需要multipart/form-data）
         upload_response = requests.post(
@@ -132,8 +133,6 @@ def attachment_update_node(
             return AttachmentUpdateOutput(updated=False, success=True)
         
         # 4. 更新多维表格记录的附件字段
-        app_token, table_id = parse_table_url(table_url)
-        
         update_url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records/{state.record_id}"
         headers_update = {
             "Authorization": f"Bearer {access_token}",
@@ -148,10 +147,8 @@ def attachment_update_node(
         }]
         
         request_body: Dict[str, Any] = {
-            "app_table_record": {
-                "fields": {
-                    "附件": attachment_field
-                }
+            "fields": {
+                "附件": attachment_field
             }
         }
         
@@ -176,6 +173,6 @@ def attachment_update_node(
         return AttachmentUpdateOutput(updated=True, success=True)
         
     except Exception as e:
-        logger.error(f"更新附件失败: {str(e)}")
-        # 附件更新失败不影响主流程，记录错误但继续
+        logger.error(f"附件更新失败: {str(e)}")
+        # 附件更新失败不影响主流程
         return AttachmentUpdateOutput(updated=False, success=True)

@@ -1,5 +1,4 @@
 # 多维表格记录创建节点 - 使用飞书多维表格API
-import os
 import re
 import json
 import logging
@@ -14,26 +13,16 @@ from utils.feishu_config_reader import get_feishu_credentials, get_table_url
 logger = logging.getLogger(__name__)
 
 
-def parse_table_url(table_url: str) -> tuple:
-    """
-    解析多维表格URL，提取app_token和table_id
-    
-    URL格式：https://xxx.feishu.cn/base/{app_token}?table={table_id}
-    """
-    # 提取app_token
+def _parse_table_url(table_url: str):
+    """解析多维表格URL，提取app_token和table_id"""
     app_token_match = re.search(r'/base/([^?]+)', table_url)
     if not app_token_match:
         raise Exception(f"无法从URL解析app_token: {table_url}")
-    
     app_token = app_token_match.group(1)
-    
-    # 提取table_id
     table_id_match = re.search(r'table=([^&]+)', table_url)
     if not table_id_match:
         raise Exception(f"无法从URL解析table_id: {table_url}")
-    
     table_id = table_id_match.group(1)
-    
     return app_token, table_id
 
 
@@ -86,7 +75,7 @@ def record_create_node(
         access_token: str = token_data.get("tenant_access_token", "")
         
         # 2. 解析多维表格URL
-        app_token, table_id = parse_table_url(table_url)
+        app_token, table_id = _parse_table_url(table_url)
         
         # 3. 调用飞书多维表格API创建记录
         create_url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records"

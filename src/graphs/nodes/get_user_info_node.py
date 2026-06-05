@@ -7,20 +7,10 @@ from typing import Dict, Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
-from pydantic import BaseModel, Field
+from graphs.state import UserInfoInput, UserInfoOutput
 from utils.feishu_config_reader import get_feishu_credentials
 
 logger = logging.getLogger(__name__)
-
-
-class UserInfoInput(BaseModel):
-    """用户信息获取节点的输入"""
-    user_id: str = Field(..., description="触发工作流的飞书用户ID")
-
-
-class UserInfoOutput(BaseModel):
-    """用户信息获取节点的输出"""
-    creator_name: str = Field(..., description="用户姓名（作为创建人）")
 
 
 def get_user_info_node(
@@ -36,7 +26,7 @@ def get_user_info_node(
     流程:
     1. 获取 tenant_access_token
     2. 调用飞书用户信息API获取用户姓名
-    3. 返回用户姓名作为创建人
+    3. 返回用户姓名作为创建人，同时传递user_id给下游节点
     """
     ctx = runtime.context
     
@@ -83,12 +73,12 @@ def get_user_info_node(
         if user_response.status_code != 200:
             logger.warning(f"获取用户信息失败: {user_response.text}")
             # 如果获取失败，使用用户ID作为创建人姓名
-            return UserInfoOutput(creator_name=state.user_id)
+            return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id)
         
         user_data: Dict[str, Any] = user_response.json()
         if user_data.get("code") != 0:
             logger.warning(f"获取用户信息失败: {user_data.get('msg')}")
-            return UserInfoOutput(creator_name=state.user_id)
+            return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id)
         
         # 3. 提取用户姓名
         user_info: Dict[str, Any] = user_data.get("data", {}).get("user", {})
@@ -96,9 +86,9 @@ def get_user_info_node(
         
         logger.info(f"✅ 获取用户姓名成功：{creator_name}")
         
-        return UserInfoOutput(creator_name=creator_name)
+        return UserInfoOutput(creator_name=creator_name, user_id=state.user_id)
         
     except Exception as e:
         logger.error(f"获取用户信息失败: {str(e)}")
         # 获取失败时，使用用户ID作为创建人姓名
-        return UserInfoOutput(creator_name=state.user_id)
+        return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id)

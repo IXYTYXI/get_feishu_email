@@ -1,6 +1,4 @@
 # BOSS邮件判断节点
-import os
-import json
 import logging
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime

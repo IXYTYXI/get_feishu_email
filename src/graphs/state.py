@@ -1,5 +1,4 @@
 # BOSS简历邮件自动入库工作流状态定义
-import os
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 from utils.file.file import File
@@ -32,6 +31,7 @@ class GlobalState(BaseModel):
     notification_sent: bool = Field(default=False, description="是否已发送通知")
     
     # 错误处理
+    success: bool = Field(default=True, description="流程是否成功")
     error_message: str = Field(default="", description="错误信息")
     processing_stage: str = Field(default="", description="当前处理阶段")
 
@@ -137,8 +137,8 @@ class NotificationInput(BaseModel):
     user_id: str = Field(..., description="触发工作流的用户ID（用于发送私信）")
     creator_name: str = Field(..., description="创建人姓名")
     timestamp_text: str = Field(..., description="时间戳文本")
-    attachment_name: str = Field(default="", description="附件文件名")
-    success: bool = Field(..., description="是否成功")
+    attachment_name: str = Field(default="简历.pdf", description="附件文件名")
+    success: bool = Field(default=True, description="是否成功")
 
 
 class BotMessageInput(BaseModel):

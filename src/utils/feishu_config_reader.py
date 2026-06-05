@@ -5,7 +5,8 @@
 
 import os
 import json
-from typing import Optional, Dict, Any
+import re
+from typing import Optional, Dict, Any, Tuple
 
 def load_workflow_config() -> Dict[str, Any]:
     """读取工作流配置"""
@@ -48,6 +49,45 @@ def get_table_url() -> str:
         raise Exception("缺少多维表格URL，请在 assets/feishu_credentials.json 中配置 workflow_config.table_url")
     
     return table_url
+
+
+def parse_table_url(table_url: str) -> Tuple[str, str]:
+    """解析多维表格URL，提取app_token和table_id
+    
+    URL格式：https://xxx.feishu.cn/base/{app_token}?table={table_id}
+    
+    Returns:
+        (app_token, table_id)
+    """
+    # 提取app_token
+    app_token_match = re.search(r'/base/([^?]+)', table_url)
+    if not app_token_match:
+        raise Exception(f"无法从URL解析app_token: {table_url}")
+    
+    app_token = app_token_match.group(1)
+    
+    # 提取table_id
+    table_id_match = re.search(r'table=([^&]+)', table_url)
+    if not table_id_match:
+        raise Exception(f"无法从URL解析table_id: {table_url}")
+    
+    table_id = table_id_match.group(1)
+    
+    return app_token, table_id
+
+
+def get_table_app_token() -> str:
+    """获取多维表格的app_token"""
+    table_url = get_table_url()
+    app_token, _ = parse_table_url(table_url)
+    return app_token
+
+
+def get_table_id() -> str:
+    """获取多维表格的table_id"""
+    table_url = get_table_url()
+    _, table_id = parse_table_url(table_url)
+    return table_id
 
 
 def validate_config() -> bool:

@@ -35,12 +35,18 @@ def attachment_download_node(
     """
     ctx = runtime.context
     
-    # 初始化对象存储客户端
+    # 初始化对象存储客户端（使用平台代理URL，无需access_key/secret_key）
+    endpoint_url = os.getenv("COZE_BUCKET_ENDPOINT_URL")
+    bucket_name = os.getenv("COZE_BUCKET_NAME")
+    
+    if not endpoint_url or not bucket_name:
+        raise Exception("对象存储配置缺失，请检查环境变量 COZE_BUCKET_ENDPOINT_URL 和 COZE_BUCKET_NAME")
+    
     storage = S3SyncStorage(
-        endpoint_url=os.getenv("COZE_BUCKET_ENDPOINT_URL"),
+        endpoint_url=endpoint_url,
         access_key="",
         secret_key="",
-        bucket_name=os.getenv("COZE_BUCKET_NAME"),
+        bucket_name=bucket_name,
         region="cn-beijing",
     )
     
@@ -50,7 +56,8 @@ def attachment_download_node(
         return AttachmentDownloadOutput(attachment_key="", attachment_url="")
     
     # 找到PDF附件
-    pdf_attachment = None
+    pdf_attachment: File = File(url="", file_type="default")
+    found_pdf = False
     for attachment in state.attachments:
         if isinstance(attachment, dict):
             attachment = File(**attachment)
@@ -59,9 +66,10 @@ def attachment_download_node(
         url = attachment.url.lower()
         if url.endswith(".pdf") or "pdf" in url:
             pdf_attachment = attachment
+            found_pdf = True
             break
     
-    if not pdf_attachment:
+    if not found_pdf:
         logger.info("没有找到PDF附件")
         return AttachmentDownloadOutput(attachment_key="", attachment_url="")
     
@@ -83,20 +91,20 @@ def attachment_download_node(
         response = requests.get(pdf_attachment.url, timeout=30, headers=headers)
         response.raise_for_status()
         
-        pdf_content = response.content
+        pdf_content: bytes = response.content
         
         # 上传到对象存储
         # 文件名格式: resumes/{record_id}_resume.pdf
         file_name = f"resumes/{state.record_id}_resume.pdf"
         
-        attachment_key = storage.upload_file(
+        attachment_key: str = storage.upload_file(
             file_content=pdf_content,
             file_name=file_name,
             content_type="application/pdf",
         )
         
         # 生成访问URL
-        attachment_url = storage.generate_presigned_url(
+        attachment_url: str = storage.generate_presigned_url(
             key=attachment_key,
             expire_time=86400  # 1天有效期
         )

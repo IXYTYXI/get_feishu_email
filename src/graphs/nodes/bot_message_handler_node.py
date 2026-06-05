@@ -1,33 +1,14 @@
 # 飞书机器人消息处理节点 - 处理用户指令
-import os
-import json
 import logging
-import re
 from typing import Dict, Any
-import requests
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
-from pydantic import BaseModel, Field
+from graphs.state import BotMessageInput, BotMessageOutput
 from utils.feishu_listener_manager import listener_manager
 from utils.feishu_config_reader import get_feishu_credentials
 
 logger = logging.getLogger(__name__)
-
-
-class BotMessageInput(BaseModel):
-    """机器人消息处理节点的输入"""
-    message_type: str = Field(..., description="消息类型：text/card")
-    message_content: str = Field(..., description="消息内容")
-    user_id: str = Field(..., description="发送消息的用户ID")
-    open_id: str = Field(default="", description="用户的open_id")
-
-
-class BotMessageOutput(BaseModel):
-    """机器人消息处理节点的输出"""
-    reply_message: str = Field(..., description="回复给用户的消息")
-    action_taken: str = Field(default="", description="执行的动作")
-    success: bool = Field(default=True, description="是否处理成功")
 
 
 def bot_message_handler_node(
