@@ -8,7 +8,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
 from graphs.state import NotificationInput, NotificationOutput
-from utils.feishu_config_reader import get_feishu_credentials, get_notification_user_id
+from utils.feishu_config_reader import get_feishu_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ def notification_node(
 ) -> NotificationOutput:
     """
     title: 飞书私信通知
-    desc: 使用飞书私信API向用户发送简历入库结果通知（用户ID从配置文件读取）
+    desc: 使用飞书私信API向触发用户发送简历入库结果通知（用户ID从上游节点传入）
     integrations: 飞书私信API
     
     通知内容格式:
@@ -32,15 +32,11 @@ def notification_node(
     """
     ctx = runtime.context
     
-    # 从配置文件读取飞书凭证和通知用户ID
+    # 从配置文件读取飞书凭证
     app_id, app_secret = get_feishu_credentials()
-    notification_user_id = get_notification_user_id()
+    notification_user_id = state.user_id  # 从上游节点传入（触发用户）
     
-    if not notification_user_id:
-        logger.warning("未配置通知用户ID，跳过通知")
-        return NotificationOutput(notification_sent=False)
-    
-    logger.info(f"读取配置：通知用户ID={notification_user_id}")
+    logger.info(f"发送通知给用户：user_id={notification_user_id}")
     
     try:
         # 构建通知消息

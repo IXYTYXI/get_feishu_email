@@ -44,22 +44,22 @@ def record_create_node(
 ) -> RecordCreateOutput:
     """
     title: 多维表格记录创建
-    desc: 使用飞书多维表格API创建新记录，写入时间戳文本和创建人（从配置文件读取）
+    desc: 使用飞书多维表格API创建新记录，写入时间戳文本和创建人（创建人姓名从上游节点传入）
     integrations: 飞书多维表格API
     
     字段要求:
     - 时间戳文本: 东八区北京时间文本字符串
-    - 创建人: 固定的创建人姓名（从配置文件读取）
+    - 创建人: 动态获取的触发用户姓名
     - 附件: 先留空，后续更新
     - 其他字段: 全部留空
     - 不要填写已有"时间戳"字段
     """
     ctx = runtime.context
     
-    # 从配置文件读取飞书凭证和表格信息
+    # 从配置文件读取飞书凭证和表格URL
     app_id, app_secret = get_feishu_credentials()
     table_url = get_table_url()
-    creator_name = get_creator_name()
+    creator_name = state.creator_name  # 从上游节点传入
     
     logger.info(f"读取配置：表格URL={table_url}, 创建人={creator_name}")
     

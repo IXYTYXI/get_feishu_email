@@ -1,6 +1,6 @@
 """
 飞书工作流配置读取工具
-从 assets/feishu_credentials.json 读取凭证和工作流配置
+从 assets/feishu_credentials.json 读取凭证和表格配置
 """
 
 import os
@@ -23,9 +23,7 @@ def load_workflow_config() -> Dict[str, Any]:
     return {
         "app_id": feishu_config.get("app_id"),
         "app_secret": feishu_config.get("app_secret"),
-        "table_url": workflow_config.get("table_url"),
-        "creator_name": workflow_config.get("creator_name"),
-        "notification_user_id": workflow_config.get("notification_user_id")
+        "table_url": workflow_config.get("table_url")
     }
 
 
@@ -52,23 +50,6 @@ def get_table_url() -> str:
     return table_url
 
 
-def get_creator_name() -> str:
-    """获取创建人姓名"""
-    config = load_workflow_config()
-    creator_name: Optional[str] = config.get("creator_name")
-    
-    if not creator_name:
-        raise Exception("缺少创建人姓名，请在 assets/feishu_credentials.json 中配置 workflow_config.creator_name")
-    
-    return creator_name
-
-
-def get_notification_user_id() -> Optional[str]:
-    """获取通知接收用户ID"""
-    config = load_workflow_config()
-    return config.get("notification_user_id")
-
-
 def validate_config() -> bool:
     """验证配置完整性"""
     try:
@@ -83,9 +64,6 @@ def validate_config() -> bool:
             return False
         if not config.get("table_url"):
             print("❌ 缺少 table_url（多维表格URL）")
-            return False
-        if not config.get("creator_name"):
-            print("❌ 缺少 creator_name（创建人姓名）")
             return False
         
         print("✅ 配置验证通过")
@@ -109,7 +87,6 @@ if __name__ == "__main__":
         print("\n当前配置：")
         print(f"  App ID: {config['app_id'][:10]}...")
         print(f"  多维表格URL: {config['table_url']}")
-        print(f"  创建人: {config['creator_name']}")
-        print(f"  通知用户ID: {config['notification_user_id'] or '未配置'}")
+        print("\n注意：创建人姓名和通知用户ID将从触发用户动态获取")
     except Exception as e:
         print(f"\n错误: {e}")

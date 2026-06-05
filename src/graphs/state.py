@@ -7,6 +7,10 @@ from utils.file.file import File
 
 class GlobalState(BaseModel):
     """全局状态定义"""
+    # 用户信息
+    user_id: str = Field(default="", description="触发工作流的飞书用户ID")
+    creator_name: str = Field(default="", description="创建人姓名(动态获取)")
+    
     # 邮件相关信息
     message_id: str = Field(default="", description="邮件消息ID")
     sender_email: str = Field(default="", description="发件人邮箱")
@@ -18,7 +22,6 @@ class GlobalState(BaseModel):
     # 处理状态
     is_boss_email: bool = Field(default=False, description="是否为BOSS直聘邮件")
     timestamp_text: str = Field(default="", description="东八区北京时间文本(精确到毫秒)")
-    creator_name: str = Field(default="", description="创建人姓名(固定复用)")
     
     # 多维表格相关
     table_url: str = Field(default="", description="多维表格URL")
@@ -34,8 +37,9 @@ class GlobalState(BaseModel):
 
 
 class GraphInput(BaseModel):
-    """工作流的输入 - 只需要邮件ID，其他参数从配置文件读取"""
+    """工作流的输入 - 需要邮件ID和触发用户ID"""
     message_id: str = Field(..., description="飞书邮箱收到的邮件消息ID")
+    user_id: str = Field(..., description="触发工作流的飞书用户ID（用于动态获取创建人姓名和发送通知）")
 
 
 class GraphOutput(BaseModel):
@@ -83,8 +87,9 @@ class TimestampGenerateOutput(BaseModel):
 
 
 class RecordCreateInput(BaseModel):
-    """记录创建节点的输入 - 只需要时间戳文本，表格URL和创建人从配置文件读取"""
+    """记录创建节点的输入 - 需要时间戳和创建人姓名"""
     timestamp_text: str = Field(..., description="时间戳文本")
+    creator_name: str = Field(..., description="创建人姓名（动态获取）")
 
 
 class RecordCreateOutput(BaseModel):
@@ -118,6 +123,7 @@ class AttachmentUpdateOutput(BaseModel):
 
 class NotificationInput(BaseModel):
     """通知节点的输入"""
+    user_id: str = Field(..., description="触发工作流的用户ID（用于发送私信）")
     creator_name: str = Field(..., description="创建人姓名")
     timestamp_text: str = Field(..., description="时间戳文本")
     attachment_name: str = Field(default="", description="附件文件名")
