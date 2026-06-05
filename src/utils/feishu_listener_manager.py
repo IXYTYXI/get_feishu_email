@@ -7,6 +7,7 @@ import os
 import json
 import logging
 import threading
+import time
 from typing import Optional, Dict, Any
 from enum import Enum
 import requests
@@ -129,7 +130,6 @@ class FeishuListenerManager:
             self.listener_thread.start()
             
             # 等待一下确认启动
-            import time
             time.sleep(2)
             
             if self.status == ListenerStatus.RUNNING:
