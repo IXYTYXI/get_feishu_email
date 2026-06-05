@@ -76,6 +76,17 @@ class BossEmailCheckOutput(BaseModel):
     is_boss_email: bool = Field(..., description="是否为BOSS直聘邮件")
 
 
+class UserInfoInput(BaseModel):
+    """用户信息获取节点的输入"""
+    user_id: str = Field(..., description="触发工作流的飞书用户ID")
+
+
+class UserInfoOutput(BaseModel):
+    """用户信息获取节点的输出"""
+    creator_name: str = Field(..., description="创建人姓名（从飞书用户信息获取）")
+    user_id: str = Field(..., description="用户ID")
+
+
 class TimestampGenerateInput(BaseModel):
     """时间戳生成节点的输入"""
     # 无需输入参数,直接生成当前时间
@@ -128,6 +139,21 @@ class NotificationInput(BaseModel):
     timestamp_text: str = Field(..., description="时间戳文本")
     attachment_name: str = Field(default="", description="附件文件名")
     success: bool = Field(..., description="是否成功")
+
+
+class BotMessageInput(BaseModel):
+    """机器人消息处理节点的输入"""
+    message_type: str = Field(..., description="消息类型：text/card")
+    message_content: str = Field(..., description="消息内容")
+    user_id: str = Field(..., description="发送消息的用户ID")
+    open_id: str = Field(default="", description="用户的open_id")
+
+
+class BotMessageOutput(BaseModel):
+    """机器人消息处理节点的输出"""
+    reply_message: str = Field(..., description="回复给用户的消息")
+    action_taken: str = Field(default="", description="执行的动作")
+    success: bool = Field(default=True, description="是否处理成功")
 
 
 class NotificationOutput(BaseModel):

@@ -9,7 +9,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
 from graphs.state import RecordCreateInput, RecordCreateOutput
-from utils.feishu_config_reader import get_feishu_credentials, get_table_url, get_creator_name
+from utils.feishu_config_reader import get_feishu_credentials, get_table_url
 
 logger = logging.getLogger(__name__)
 

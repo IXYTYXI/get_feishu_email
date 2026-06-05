@@ -1,4 +1,4 @@
-# BOSS简历邮件自动入库工作流主图编排
+# 飞书机器人消息处理工作流
 import os
 import json
 from langgraph.graph import StateGraph, END
@@ -6,8 +6,37 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from graphs.state import (
     GlobalState,
-    GraphInput,
-    GraphOutput,
+    BotMessageInput,
+    BotMessageOutput
+)
+
+# 导入节点函数
+from graphs.nodes.bot_message_handler_node import bot_message_handler_node
+
+
+# 创建机器人消息处理工作流
+# 输入：用户发送给机器人的消息
+# 输出：回复消息
+bot_builder = StateGraph(GlobalState, input_schema=BotMessageInput, output_schema=BotMessageOutput)
+
+# 添加节点
+bot_builder.add_node("message_handler", bot_message_handler_node)
+
+# 设置入口点
+bot_builder.set_entry_point("message_handler")
+
+# 直接结束
+bot_builder.add_edge("message_handler", END)
+
+# 编译机器人工作流
+bot_graph = bot_builder.compile()
+
+
+# ============================================
+# 主工作流：BOSS简历邮件自动入库
+# ============================================
+
+from graphs.state import (
     EmailParseInput,
     EmailParseOutput,
     UserInfoInput,
@@ -24,7 +53,9 @@ from graphs.state import (
     AttachmentUpdateOutput,
     NotificationInput,
     NotificationOutput,
-    ShouldProcessResumeInput
+    ShouldProcessResumeInput,
+    GraphInput,
+    GraphOutput
 )
 
 # 导入节点函数
@@ -54,7 +85,7 @@ def should_process_resume(state: ShouldProcessResumeInput) -> str:
         return "结束"
 
 
-# 创建主图
+# 创建主工作流
 # 输入：message_id（邮件ID） + user_id（触发用户ID）
 builder = StateGraph(GlobalState, input_schema=GraphInput, output_schema=GraphOutput)
 
@@ -71,10 +102,8 @@ builder.add_node("notification", notification_node)
 # 设置入口点
 builder.set_entry_point("email_parse")
 
-# 添加边和条件分支
-
 # 流程设计：
-# 1. 件解析 -> BOSS邮件判断
+# 1. 邮件解析 -> BOSS邮件判断
 # 2. BOSS邮件判断（条件分支）：
 #    - "处理简历" -> 获取用户信息 -> 生成时间戳 -> 创建记录 -> ...
 #    - "结束" -> END
@@ -97,5 +126,5 @@ builder.add_edge("attachment_download", "attachment_update")
 builder.add_edge("attachment_update", "notification")
 builder.add_edge("notification", END)
 
-# 编译图
+# 编译主工作流
 main_graph = builder.compile()
