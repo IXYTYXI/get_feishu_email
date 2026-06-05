@@ -1,5 +1,5 @@
 """
-飞书长连接客户端 - 最终正确版本
+飞书长连接客户端 - 简化版本
 用于建立WebSocket长连接，接收飞书邮件事件推送
 """
 
@@ -91,30 +91,6 @@ class FeishuLongConnection:
             logger.error(f"获取token异常: {str(e)}")
             return None
     
-    def on_mail_received(self, data: Dict[str, Any]) -> None:
-        """处理邮件收信事件"""
-        logger.info(f"📧 收到邮件事件")
-        logger.info(f"事件数据: {json.dumps(data, ensure_ascii=False, indent=2)}")
-        
-        # 提取邮件信息
-        try:
-            event_header: Dict[str, str] = data.get("header", {})
-            event_data: Dict[str, Any] = data.get("event", {})
-            
-            event_type: str = event_header.get("event_type", "")
-            message_data: Dict[str, Any] = event_data.get("message", {})
-            message_id: str = message_data.get("message_id", "")
-            
-            logger.info(f"事件类型: {event_type}")
-            logger.info(f"邮件ID: {message_id}")
-            
-            # 这里可以触发工作流处理邮件
-            # 实际部署时，可以调用工作流的 invoke 方法
-            logger.info("💡 邮件事件已接收，可以触发工作流处理")
-            
-        except Exception as e:
-            logger.error(f"处理邮件事件失败: {str(e)}")
-    
     def start_long_connection(self) -> bool:
         """启动飞书长连接"""
         try:
@@ -125,20 +101,28 @@ class FeishuLongConnection:
                 return False
             
             logger.info("✅ 飞书长连接客户端初始化成功")
-            logger.info("✅ 长连接状态：准备连接")
+            logger.info("=" * 60)
+            logger.info("🚀 现在启动WebSocket长连接...")
+            logger.info("=" * 60)
+            logger.info("")
+            logger.info("⚠️ 重要提示：")
+            logger.info("   1. 长连接客户端启动后，请在飞书开放平台点击【验证】按钮")
+            logger.info("   2. 验证成功后，点击【保存】按钮")
+            logger.info("   3. 然后点击【创建版本】发布应用")
+            logger.info("")
             
-            # 创建WebSocket客户端 - 直接实例化
-            logger.info("🚀 创建WebSocket客户端...")
+            # 创建WebSocket客户端（不提供event_handler，长连接方式不需要）
             self.ws_client = Client(
                 app_id=self.app_id,
-                app_secret=self.app_secret
+                app_secret=self.app_secret,
+                auto_reconnect=True  # 自动重连
             )
             
-            logger.info("✅ 长连接建立成功！现在可以在飞书开放平台点击验证按钮")
-            logger.info("⚠️  长连接客户端将持续运行，监听飞书邮件事件...")
+            logger.info("✅ WebSocket客户端创建成功")
+            logger.info("🚀 启动长连接（将持续运行，监听飞书事件）...")
+            logger.info("")
             
             # 启动长连接（会阻塞当前线程）
-            logger.info("🚀 启动WebSocket长连接...")
             self.ws_client.start()
             
             return True
@@ -153,8 +137,15 @@ class FeishuLongConnection:
 def main():
     """主函数：启动飞书长连接"""
     logger.info("=" * 60)
-    logger.info("🚀 启动飞书长连接客户端")
+    logger.info("🚀 飞书长连接客户端启动程序")
     logger.info("=" * 60)
+    logger.info("")
+    logger.info("📋 使用说明：")
+    logger.info("   1. 本程序启动WebSocket长连接")
+    logger.info("   2. 启动后，请在飞书开放平台点击【验证】按钮")
+    logger.info("   3. 验证成功后，保存配置并发布应用")
+    logger.info("   4. 长连接将持续运行，自动接收飞书邮件事件")
+    logger.info("")
     
     # 创建长连接管理器
     manager = FeishuLongConnection()
