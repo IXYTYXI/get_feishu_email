@@ -4,10 +4,12 @@ import re
 import json
 import logging
 import requests
+from typing import Dict, Any, List
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
 from graphs.state import AttachmentUpdateInput, AttachmentUpdateOutput
+from utils.feishu_config_reader import get_feishu_credentials, get_table_url
 from coze_coding_dev_sdk.s3 import S3SyncStorage
 
 logger = logging.getLogger(__name__)
@@ -43,24 +45,18 @@ def attachment_update_node(
 ) -> AttachmentUpdateOutput:
     """
     title: 附件更新
-    desc: 使用飞书多维表格API更新记录的附件字段，先上传到飞书文件存储
+    desc: 使用飞书多维表格API更新记录的附件字段，先上传到飞书文件存储（表格URL从配置文件读取）
     integrations: 飞书多维表格API, 飞书文件存储API
     
     注意：飞书多维表格的附件需要先上传到飞书文件存储，获取file_token
     """
     ctx = runtime.context
     
-    # 检查飞书应用凭证
-    app_id = os.getenv("FEISHU_APP_ID")
-    app_secret = os.getenv("FEISHU_APP_SECRET")
+    # 从配置文件读取飞书凭证和表格URL
+    app_id, app_secret = get_feishu_credentials()
+    table_url = get_table_url()
     
-    if not app_id or not app_secret:
-        raise Exception(
-            "缺少飞书应用凭证！请配置环境变量：\n"
-            "FEISHU_APP_ID=your_app_id\n"
-            "FEISHU_APP_SECRET=your_app_secret\n"
-            "参考文档：docs/feishu_config.md"
-        )
+    logger.info(f"读取配置：表格URL={table_url}")
     
     try:
         # 1. 获取tenant_access_token
@@ -71,17 +67,18 @@ def attachment_update_node(
                 "app_id": app_id,
                 "app_secret": app_secret
             },
-            headers={"Content-Type": "application/json"}
+            headers={"Content-Type": "application/json"},
+            timeout=10
         )
         
         if token_response.status_code != 200:
             raise Exception(f"获取飞书访问令牌失败: {token_response.text}")
         
-        token_data = token_response.json()
+        token_data: Dict[str, Any] = token_response.json()
         if token_data.get("code") != 0:
             raise Exception(f"获取飞书访问令牌失败: {token_data.get('msg')}")
         
-        access_token = token_data.get("tenant_access_token")
+        access_token: str = token_data.get("tenant_access_token", "")
         
         # 2. 从对象存储下载附件内容
         storage = S3SyncStorage(
@@ -92,27 +89,29 @@ def attachment_update_node(
             region="cn-beijing",
         )
         
-        attachment_content = storage.read_file(file_key=state.attachment_key)
+        attachment_content: bytes = storage.read_file(file_key=state.attachment_key)
         
         # 3. 上传附件到飞书文件存储
         upload_url = "https://open.feishu.cn/open-apis/drive/v1/files/upload_all"
-        headers = {
+        headers_upload = {
             "Authorization": f"Bearer {access_token}"
         }
         
+        app_token = parse_table_url(table_url)[0]
+        
         # 构建上传请求（需要multipart/form-data）
-        # 注意：飞书文件上传API需要特定的参数格式
         upload_response = requests.post(
             upload_url,
-            headers=headers,
+            headers=headers_upload,
             data={
                 "file_name": "简历.pdf",
                 "parent_type": "bitable_file",  # 多维表格文件
-                "parent_id": parse_table_url(state.table_url)[0],  # app_token
+                "parent_id": app_token,
             },
             files={
                 "file": ("简历.pdf", attachment_content, "application/pdf")
-            }
+            },
+            timeout=30
         )
         
         if upload_response.status_code != 200:
@@ -120,35 +119,35 @@ def attachment_update_node(
             # 附件上传失败不影响主流程
             return AttachmentUpdateOutput(updated=False, success=True)
         
-        upload_data = upload_response.json()
+        upload_data: Dict[str, Any] = upload_response.json()
         if upload_data.get("code") != 0:
             logger.error(f"上传附件到飞书失败: {upload_data.get('msg')}")
             return AttachmentUpdateOutput(updated=False, success=True)
         
         # 提取file_token
-        feishu_file_token = upload_data.get("data", {}).get("file_token", "")
+        feishu_file_token: str = upload_data.get("data", {}).get("file_token", "")
         
         if not feishu_file_token:
             logger.error("上传附件成功但未获取到file_token")
             return AttachmentUpdateOutput(updated=False, success=True)
         
         # 4. 更新多维表格记录的附件字段
-        app_token, table_id = parse_table_url(state.table_url)
+        app_token, table_id = parse_table_url(table_url)
         
         update_url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records/{state.record_id}"
-        headers = {
+        headers_update = {
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json"
         }
         
         # 构建附件字段
-        attachment_field = [{
+        attachment_field: List[Dict[str, str]] = [{
             "file_token": feishu_file_token,
             "name": "简历.pdf",
             "type": "file"
         }]
         
-        request_body = {
+        request_body: Dict[str, Any] = {
             "app_table_record": {
                 "fields": {
                     "附件": attachment_field
@@ -159,19 +158,20 @@ def attachment_update_node(
         update_response = requests.put(
             update_url,
             json=request_body,
-            headers=headers
+            headers=headers_update,
+            timeout=10
         )
         
         if update_response.status_code != 200:
             logger.error(f"更新附件字段失败: {update_response.text}")
             return AttachmentUpdateOutput(updated=False, success=True)
         
-        update_data = update_response.json()
+        update_data: Dict[str, Any] = update_response.json()
         if update_data.get("code") != 0:
             logger.error(f"更新附件字段失败: {update_data.get('msg')}")
             return AttachmentUpdateOutput(updated=False, success=True)
         
-        logger.info(f"附件更新成功：record_id={state.record_id}, file_token={feishu_file_token}")
+        logger.info(f"✅ 附件更新成功：record_id={state.record_id}, file_token={feishu_file_token}")
         
         return AttachmentUpdateOutput(updated=True, success=True)
         

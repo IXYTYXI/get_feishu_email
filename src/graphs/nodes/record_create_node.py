@@ -4,10 +4,12 @@ import re
 import json
 import logging
 import requests
+from typing import Dict, Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
 from graphs.state import RecordCreateInput, RecordCreateOutput
+from utils.feishu_config_reader import get_feishu_credentials, get_table_url, get_creator_name
 
 logger = logging.getLogger(__name__)
 
@@ -42,29 +44,24 @@ def record_create_node(
 ) -> RecordCreateOutput:
     """
     title: 多维表格记录创建
-    desc: 使用飞书多维表格API创建新记录，写入时间戳文本和创建人
+    desc: 使用飞书多维表格API创建新记录，写入时间戳文本和创建人（从配置文件读取）
     integrations: 飞书多维表格API
     
     字段要求:
     - 时间戳文本: 东八区北京时间文本字符串
-    - 创建人: 固定的创建人姓名
+    - 创建人: 固定的创建人姓名（从配置文件读取）
     - 附件: 先留空，后续更新
     - 其他字段: 全部留空
     - 不要填写已有"时间戳"字段
     """
     ctx = runtime.context
     
-    # 检查飞书应用凭证
-    app_id = os.getenv("FEISHU_APP_ID")
-    app_secret = os.getenv("FEISHU_APP_SECRET")
+    # 从配置文件读取飞书凭证和表格信息
+    app_id, app_secret = get_feishu_credentials()
+    table_url = get_table_url()
+    creator_name = get_creator_name()
     
-    if not app_id or not app_secret:
-        raise Exception(
-            "缺少飞书应用凭证！请配置环境变量：\n"
-            "FEISHU_APP_ID=your_app_id\n"
-            "FEISHU_APP_SECRET=your_app_secret\n"
-            "参考文档：docs/feishu_config.md"
-        )
+    logger.info(f"读取配置：表格URL={table_url}, 创建人={creator_name}")
     
     try:
         # 1. 获取tenant_access_token
@@ -75,20 +72,21 @@ def record_create_node(
                 "app_id": app_id,
                 "app_secret": app_secret
             },
-            headers={"Content-Type": "application/json"}
+            headers={"Content-Type": "application/json"},
+            timeout=10
         )
         
         if token_response.status_code != 200:
             raise Exception(f"获取飞书访问令牌失败: {token_response.text}")
         
-        token_data = token_response.json()
+        token_data: Dict[str, Any] = token_response.json()
         if token_data.get("code") != 0:
             raise Exception(f"获取飞书访问令牌失败: {token_data.get('msg')}")
         
-        access_token = token_data.get("tenant_access_token")
+        access_token: str = token_data.get("tenant_access_token", "")
         
         # 2. 解析多维表格URL
-        app_token, table_id = parse_table_url(state.table_url)
+        app_token, table_id = parse_table_url(table_url)
         
         # 3. 调用飞书多维表格API创建记录
         create_url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records"
@@ -98,13 +96,13 @@ def record_create_node(
         }
         
         # 构建记录字段
-        fields = {
+        fields: Dict[str, Any] = {
             "时间戳文本": state.timestamp_text,
-            "创建人": state.creator_name,
+            "创建人": creator_name,
             "附件": []  # 先留空，后续更新
         }
         
-        request_body = {
+        request_body: Dict[str, Any] = {
             "app_table_record": {
                 "fields": fields
             }
@@ -113,23 +111,24 @@ def record_create_node(
         create_response = requests.post(
             create_url,
             json=request_body,
-            headers=headers
+            headers=headers,
+            timeout=10
         )
         
         if create_response.status_code != 200:
             raise Exception(f"创建多维表格记录失败: {create_response.text}")
         
-        create_data = create_response.json()
+        create_data: Dict[str, Any] = create_response.json()
         if create_data.get("code") != 0:
             raise Exception(f"创建多维表格记录失败: {create_data.get('msg')}")
         
         # 提取record_id
-        record_id = create_data.get("data", {}).get("app_table_record", {}).get("record_id", "")
+        record_id: str = create_data.get("data", {}).get("app_table_record", {}).get("record_id", "")
         
         if not record_id:
             raise Exception("创建记录成功但未获取到record_id")
         
-        logger.info(f"多维表格记录创建成功：record_id={record_id}")
+        logger.info(f"✅ 多维表格记录创建成功：record_id={record_id}")
         
         return RecordCreateOutput(record_id=record_id)
         

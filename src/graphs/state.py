@@ -34,10 +34,8 @@ class GlobalState(BaseModel):
 
 
 class GraphInput(BaseModel):
-    """工作流的输入"""
+    """工作流的输入 - 只需要邮件ID，其他参数从配置文件读取"""
     message_id: str = Field(..., description="飞书邮箱收到的邮件消息ID")
-    table_url: str = Field(..., description="多维表格URL")
-    creator_name: str = Field(..., description="创建人固定姓名")
 
 
 class GraphOutput(BaseModel):
@@ -85,10 +83,8 @@ class TimestampGenerateOutput(BaseModel):
 
 
 class RecordCreateInput(BaseModel):
-    """记录创建节点的输入"""
-    table_url: str = Field(..., description="多维表格URL")
+    """记录创建节点的输入 - 只需要时间戳文本，表格URL和创建人从配置文件读取"""
     timestamp_text: str = Field(..., description="时间戳文本")
-    creator_name: str = Field(..., description="创建人姓名")
 
 
 class RecordCreateOutput(BaseModel):
@@ -109,8 +105,7 @@ class AttachmentDownloadOutput(BaseModel):
 
 
 class AttachmentUpdateInput(BaseModel):
-    """附件更新节点的输入"""
-    table_url: str = Field(..., description="多维表格URL")
+    """附件更新节点的输入 - 表格URL从配置文件读取"""
     record_id: str = Field(..., description="记录ID")
     attachment_key: str = Field(..., description="附件key")
 

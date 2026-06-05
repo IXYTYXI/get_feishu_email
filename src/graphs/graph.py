@@ -51,7 +51,7 @@ def should_process_resume(state: ShouldProcessResumeInput) -> str:
         return "结束"
 
 
-# 创建主图
+# 创建主图（简化输入：只需要message_id，其他参数从配置文件读取）
 builder = StateGraph(GlobalState, input_schema=GraphInput, output_schema=GraphOutput)
 
 # 添加节点
