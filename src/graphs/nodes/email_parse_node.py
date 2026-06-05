@@ -24,15 +24,20 @@ def email_parse_node(
     """
     ctx = runtime.context
     
-    # 检查飞书应用凭证
-    app_id = os.getenv("FEISHU_APP_ID")
-    app_secret = os.getenv("FEISHU_APP_SECRET")
+    # 使用凭证管理器获取飞书应用凭证
+    from utils.feishu_credential_manager import FeishuCredentialManager
     
-    if not app_id or not app_secret:
+    manager = FeishuCredentialManager(config_path="assets/feishu_credentials.json")
+    try:
+        credentials = manager.get_credentials()
+        app_id = credentials["app_id"]
+        app_secret = credentials["app_secret"]
+        logger.info("✅ 成功获取飞书应用凭证")
+    except Exception as e:
+        logger.error(f"❌ 获取飞书凭证失败: {str(e)}")
         raise Exception(
-            "缺少飞书应用凭证！请配置环境变量：\n"
-            "FEISHU_APP_ID=your_app_id\n"
-            "FEISHU_APP_SECRET=your_app_secret\n"
+            "飞书应用凭证配置失败！请检查配置文件 assets/feishu_credentials.json\n"
+            f"错误详情: {str(e)}\n"
             "参考文档：docs/feishu_config.md"
         )
     

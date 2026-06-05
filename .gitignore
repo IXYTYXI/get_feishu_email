@@ -52,3 +52,4 @@ __pycache__/
 .preview
 config/feishu_credentials.json
 config/.env.local
+assets/feishu_credentials.json

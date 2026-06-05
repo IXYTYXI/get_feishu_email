@@ -13,7 +13,7 @@ class FeishuCredentialManager:
     3. 集成配置（推荐用于平台集成）
     """
     
-    def __init__(self, config_path: str = "config/feishu_credentials.json"):
+    def __init__(self, config_path: str = "assets/feishu_credentials.json"):
         self.config_path = config_path
     
     def get_credentials(self) -> Dict[str, str]:

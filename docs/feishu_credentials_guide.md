@@ -263,7 +263,7 @@ if user_config.data:
 3. 复制 App ID 和 App Secret
 
 ### 步骤2：选择配置方式
-- **开发环境**：编辑 `config/feishu_credentials.json`
+- **开发环境**：编辑 `assets/feishu_credentials.json`
 - **生产环境**：设置环境变量 `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET`
 
 ### 步骤3：验证配置
@@ -306,5 +306,5 @@ except Exception as e:
 
 - `docs/feishu_permissions.md` - 飞书应用权限清单
 - `docs/feishu_api_examples.md` - 飞书API调用示例
-- `config/feishu_credentials.json` - 飞书凭证配置文件
+- `assets/feishu_credentials.json` - 飞书凭证配置文件
 - `src/utils/feishu_credential_manager.py` - 飞书凭证管理器
