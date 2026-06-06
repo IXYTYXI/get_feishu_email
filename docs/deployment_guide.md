@@ -2,32 +2,16 @@
 
 ## 📋 部署概述
 
-本文档提供飞书BOSS简历邮件自动入库系统的完整部署指南。
+飞书BOSS简历邮件自动入库系统的完整部署指南。
 
 ---
 
 ## 🔧 部署架构
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                     部署架构图                               │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│   用户 ─────────> 飞书机器人                                │
-│   (发送指令)      │                                         │
-│                  ↓                                         │
-│          长连接客户端 (持续运行)                             │
-│                  │                                         │
-│                  ↓                                         │
-│          飞书邮件事件推送                                    │
-│                  │                                         │
-│                  ↓                                         │
-│          工作流处理 (LangGraph)                             │
-│                  │                                         │
-│                  ↓                                         │
-│          多维表格 + 私信通知                                │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+用户 ──> 飞书机器人 ──> 长连接客户端(持续运行) ──> 飞书邮件事件推送
+                                                        ↓
+                              飞书私信通知 <── 工作流处理(LangGraph) ──> 多维表格入库
 ```
 
 ---
@@ -44,7 +28,7 @@
 
 ---
 
-### 步骤2：安装依赖
+### 步骤2：安装基础环境
 
 ```bash
 # 更新系统
@@ -55,6 +39,9 @@ apt install python3.12 python3.12-venv -y
 
 # 安装Git
 apt install git -y
+
+# 安装uv包管理器
+pip install uv
 ```
 
 ---
@@ -62,14 +49,21 @@ apt install git -y
 ### 步骤3：克隆代码
 
 ```bash
-# 克隆仓库
 git clone https://github.com/IXYTYXI/get_feishu_email.git
 cd get_feishu_email
 ```
 
 ---
 
-### 步骤4：配置凭证
+### 步骤4：安装依赖
+
+```bash
+uv sync
+```
+
+---
+
+### 步骤5：配置凭证
 
 编辑 `assets/feishu_credentials.json`：
 
@@ -87,37 +81,42 @@ cd get_feishu_email
 }
 ```
 
-**获取凭证**：
-1. 飞书开放平台 → 您的应用 → 应用信息 → 获取 App ID 和 App Secret
-2. 飞书多维表格 → 复制表格URL
-
----
-
-### 步骤5：安装Python依赖
-
-```bash
-# 使用uv安装依赖
-pip install uv
-uv sync
-```
+**说明**：
+- `app_id` / `app_secret`：飞书开放平台 → 您的应用 → 应用信息
+- `table_url`：飞书多维表格的浏览器URL
+- `creator_name` / `notification_user_id`：设为 null，系统会根据触发用户动态获取
 
 ---
 
 ### 步骤6：启动服务
 
-**方式一：直接启动**
+#### 方式一：直接启动（测试用）
+
 ```bash
-# 启动机器人服务
-python src/utils/feishu_bot_service.py
+PYTHONPATH=src:. python3 src/utils/feishu_bot_service.py
 ```
 
-**方式二：使用systemd（推荐）**
+#### 方式二：后台启动
+
 ```bash
-# 创建systemd服务
+nohup env PYTHONPATH=src:. python3 src/utils/feishu_bot_service.py > logs/bot.log 2>&1 &
+echo $! > /tmp/feishu_bot.pid
+
+# 查看日志
+tail -f logs/bot.log
+
+# 停止服务
+kill $(cat /tmp/feishu_bot.pid)
+```
+
+#### 方式三：systemd 服务（推荐生产环境）
+
+```bash
 sudo nano /etc/systemd/system/feishu-bot.service
 ```
 
-写入以下内容：
+写入以下内容（注意替换路径）：
+
 ```ini
 [Unit]
 Description=Feishu BOSS Email Bot Service
@@ -126,7 +125,8 @@ After=network.target
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/path/to/get_feishu_email
+WorkingDirectory=/root/get_feishu_email
+Environment=PYTHONPATH=/root/get_feishu_email/src:/root/get_feishu_email
 ExecStart=/usr/bin/python3 src/utils/feishu_bot_service.py
 Restart=always
 RestartSec=10
@@ -136,24 +136,34 @@ WantedBy=multi-user.target
 ```
 
 启动服务：
+
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable feishu-bot
 sudo systemctl start feishu-bot
+
+# 查看状态
 sudo systemctl status feishu-bot
+
+# 查看日志
+journalctl -u feishu-bot -f
 ```
 
 ---
 
 ### 步骤7：验证部署
 
-```bash
-# 查看日志
-tail -f /app/work/logs/bypass/app.log
+1. **查看启动日志**，确认显示：
+   ```
+   ✅ 凭证加载成功
+   ✅ 已开始监听BOSS简历邮件
+   ```
 
-# 或查看systemd日志
-journalctl -u feishu-bot -f
-```
+2. **在飞书中给机器人发消息**："状态"
+   - 机器人应回复："当前状态：正在监听"
+
+3. **在飞书开放平台** 点击"验证连接状态"
+   - 应显示"连接成功"
 
 ---
 
@@ -166,8 +176,8 @@ journalctl -u feishu-bot -f
 ### 2. 配置事件订阅
 
 飞书开放平台 → 您的应用 → 事件订阅：
-- 订阅方式：使用长连接接收事件
-- 添加事件：`mail.user_mailbox.event.message_received_v1`
+- 订阅方式：使用长连接接收事件（推荐）
+- 添加事件：`mail.user_mailbox.event.message_received_v1`（收信通知 v2.0）
 - 权限：订阅邮箱相关事件
 
 ### 3. 配置权限
@@ -196,47 +206,35 @@ journalctl -u feishu-bot -f
 ### 用户发送指令
 
 用户发送消息给飞书机器人：
-- `启动监听` - 开始监听BOSS简历邮件
-- `停止监听` - 停止监听
-- `状态` - 查询当前状态
-- `帮助` - 显示使用说明
+- `启动监听` / `start` - 开始监听BOSS简历邮件
+- `停止监听` / `stop` - 停止监听
+- `状态` / `status` - 查询当前状态
+- `帮助` / `help` - 显示使用说明
 
 ---
 
-## 🐛 常见问题
+## 🔧 多维表格字段要求
 
-### 1. 长连接连接失败
+表格需要包含以下字段：
 
-**检查**：
-- 凭证是否正确
-- 飞书开放平台事件订阅是否已发布
-- 权限是否已开通
-
-### 2. 邮件事件未触发
-
-**检查**：
-- 长连接客户端是否运行
-- 飞书邮箱是否收到邮件
-- 事件订阅是否配置正确
-
-### 3. 多维表格写入失败
-
-**检查**：
-- 表格URL是否正确
-- 表格字段是否匹配
-- 权限是否已开通
+| 字段名 | 类型 | 说明 |
+|--------|------|------|
+| 时间戳文本 | 文本 | 北京时间（精确到毫秒） |
+| 创建人 | 文本 | 触发用户的姓名 |
+| 附件 | 附件 | 简历PDF文件 |
 
 ---
 
-## 🔐 安全建议
+## ❓ 常见问题
 
-1. **凭证安全**：不要将真实凭证提交到公开仓库
-2. **日志管理**：定期清理日志，避免敏感信息泄露
-3. **权限控制**：只授予必要的权限
-4. **访问控制**：限制服务器的访问权限
+### Q: 启动失败，显示"启动失败，请检查日志"
+A: 检查 `assets/feishu_credentials.json` 中的 `app_id` 和 `app_secret` 是否正确。
 
----
+### Q: 飞书开放平台验证连接失败
+A: 确保服务已启动并保持运行，长连接客户端必须在线才能验证通过。
 
-## 📞 技术支持
+### Q: 收到邮件但不处理
+A: 检查事件订阅是否添加了 `mail.user_mailbox.event.message_received_v1`，权限是否已开通。
 
-如有问题，请查看日志或联系技术支持。
+### Q: 多维表格写入失败
+A: 检查 `table_url` 是否正确，应用是否有多维表格写入权限。
