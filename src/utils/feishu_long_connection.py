@@ -7,6 +7,7 @@ import os
 import json
 import time
 import logging
+import traceback
 from typing import Optional, Dict, Any
 import requests
 from lark_oapi.ws import Client
@@ -129,7 +130,6 @@ class FeishuLongConnection:
             
         except Exception as e:
             logger.error(f"启动长连接失败: {str(e)}")
-            import traceback
             logger.error(f"详细错误信息: {traceback.format_exc()}")
             return False
 

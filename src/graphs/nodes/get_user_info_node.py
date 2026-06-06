@@ -73,12 +73,12 @@ def get_user_info_node(
         if user_response.status_code != 200:
             logger.warning(f"获取用户信息失败: {user_response.text}")
             # 如果获取失败，使用用户ID作为创建人姓名
-            return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id)
+            return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id, open_id=state.open_id)
         
         user_data: Dict[str, Any] = user_response.json()
         if user_data.get("code") != 0:
             logger.warning(f"获取用户信息失败: {user_data.get('msg')}")
-            return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id)
+            return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id, open_id=state.open_id)
         
         # 3. 提取用户姓名
         user_info: Dict[str, Any] = user_data.get("data", {}).get("user", {})
@@ -86,9 +86,9 @@ def get_user_info_node(
         
         logger.info(f"✅ 获取用户姓名成功：{creator_name}")
         
-        return UserInfoOutput(creator_name=creator_name, user_id=state.user_id)
+        return UserInfoOutput(creator_name=creator_name, user_id=state.user_id, open_id=state.open_id)
         
     except Exception as e:
         logger.error(f"获取用户信息失败: {str(e)}")
         # 获取失败时，使用用户ID作为创建人姓名
-        return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id)
+        return UserInfoOutput(creator_name=state.user_id, user_id=state.user_id, open_id=state.open_id)

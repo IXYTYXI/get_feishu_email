@@ -34,7 +34,7 @@ def notification_node(
     
     # 从配置文件读取飞书凭证
     app_id, app_secret = get_feishu_credentials()
-    notification_user_id = state.user_id  # 从上游节点传入（触发用户）
+    notification_user_id = state.open_id  # 从上游节点传入（触发用户的open_id）
     
     logger.info(f"发送通知给用户：user_id={notification_user_id}")
     
@@ -45,7 +45,7 @@ def notification_node(
 
 创建人：{state.creator_name}
 时间戳文本：{state.timestamp_text}
-附件：简历.pdf"""
+附件：{state.attachment_name}"""
         else:
             notification_text: str = f"""❌ 简历入库失败
 
@@ -77,7 +77,7 @@ def notification_node(
         access_token: str = token_data.get("tenant_access_token", "")
         
         # 2. 调用飞书私信API发送通知
-        message_url = "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=user_id"
+        message_url = "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id"
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json"

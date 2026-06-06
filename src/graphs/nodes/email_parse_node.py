@@ -1,9 +1,7 @@
 # 邮件解析节点 - 使用飞书邮箱API
-import os
-import json
 import logging
 import requests
-from typing import List, Any, Dict
+from typing import List, Dict, Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
 from coze_coding_utils.runtime_ctx.context import Context
@@ -96,17 +94,25 @@ def email_parse_node(
         
         # 提取附件信息
         attachments: List[File] = []
+        attachment_ids: List[str] = []
+        attachment_names: List[str] = []
         
         if "attachments" in message_data:
             for attachment_data in message_data.get("attachments", []):
-                # 获取附件下载URL
-                file_url: str = attachment_data.get("download_url", "")
-                if file_url:
+                # 飞书邮箱API附件没有直接的download_url，需要用attachment_id单独下载
+                att_id: str = attachment_data.get("attachment_id", "")
+                att_name: str = attachment_data.get("filename", "attachment.pdf")
+                
+                if att_id:
+                    # 使用飞书附件下载API构造URL（需要message_id + attachment_id）
+                    download_url: str = f"feishu_mail_attachment://{state.message_id}/{att_id}"
                     file = File(
-                        url=file_url,
+                        url=download_url,
                         file_type="document"
                     )
                     attachments.append(file)
+                    attachment_ids.append(att_id)
+                    attachment_names.append(att_name)
         
         logger.info(f"邮件解析成功：发件人={sender_email}, 主题={email_subject}, 附件数量={len(attachments)}")
         
@@ -115,7 +121,9 @@ def email_parse_node(
             sender_name=sender_name,
             email_subject=email_subject,
             email_content=email_content,
-            attachments=attachments
+            attachments=attachments,
+            attachment_ids=attachment_ids,
+            attachment_names=attachment_names
         )
         
     except Exception as e:
